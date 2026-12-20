@@ -20,6 +20,9 @@ class ForegroundSource(private val service: AccessibilityService) {
     /** pkg → (component class, SystemTime when seen) from TYPE_WINDOW_STATE_CHANGED events. */
     private val hints = ConcurrentHashMap<String, Pair<String, Long>>()
 
+    /** Settings' deep-link host reported as the page it was opened for (guarded by its own lock). */
+    private val deepLinks = DeepLinkHosts()
+
     /** Packages seen in the last computed set (for debounce bookkeeping). */
     @Volatile var lastPackages: Set<String> = emptySet()
         private set
@@ -50,7 +53,7 @@ class ForegroundSource(private val service: AccessibilityService) {
             if (pkg == null) continue
             val pip = w.isInPictureInPictureMode
             val existing = out[pkg]
-            val comp = existing?.component ?: hints[pkg]?.first?.let { "$pkg/$it" }
+            val comp = existing?.component ?: hints[pkg]?.first?.let { synchronized(deepLinks) { deepLinks.resolve("$pkg/$it") } }
             out[pkg] = ForegroundApp(pkg, comp, secondary = pip && existing == null)
         }
         lastPackages = out.keys.toSet()
@@ -75,22 +78,26 @@ class ForegroundSource(private val service: AccessibilityService) {
         } ?: return emptyMap()
         val resumed = LinkedHashMap<String, String>() // component → pkg
         val e = UsageEvents.Event()
-        while (events.hasNextEvent()) {
-            events.getNextEvent(e)
-            val pkg = e.packageName ?: continue
-            val comp = "$pkg/${e.className}"
-            when (e.eventType) {
-                UsageEvents.Event.ACTIVITY_RESUMED -> {
-                    resumed.remove(comp)
-                    resumed[comp] = pkg
+        synchronized(deepLinks) {
+            deepLinks.begin(now - span)
+            while (events.hasNextEvent()) {
+                events.getNextEvent(e)
+                val pkg = e.packageName ?: continue
+                val comp = "$pkg/${e.className}"
+                when (e.eventType) {
+                    UsageEvents.Event.ACTIVITY_RESUMED -> {
+                        resumed.remove(comp)
+                        resumed[comp] = pkg
+                        deepLinks.resumed(pkg, comp, e.timeStamp)
+                    }
+                    UsageEvents.Event.ACTIVITY_PAUSED, ACTIVITY_STOPPED -> resumed.remove(comp)
+                    UsageEvents.Event.SCREEN_NON_INTERACTIVE -> resumed.clear()
                 }
-                UsageEvents.Event.ACTIVITY_PAUSED, ACTIVITY_STOPPED -> resumed.remove(comp)
-                UsageEvents.Event.SCREEN_NON_INTERACTIVE -> resumed.clear()
             }
+            val out = LinkedHashMap<String, String>()
+            for ((comp, pkg) in resumed) out[pkg] = deepLinks.resolve(comp)!! // later resumes win
+            return out
         }
-        val out = LinkedHashMap<String, String>()
-        for ((comp, pkg) in resumed) out[pkg] = comp // later resumes win
-        return out
     }
 
     companion object {

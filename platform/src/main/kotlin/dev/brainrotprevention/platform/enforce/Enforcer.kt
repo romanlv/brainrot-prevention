@@ -42,10 +42,13 @@ import dev.brainrotprevention.platform.postGuarded
 import dev.brainrotprevention.platform.time.SystemTimeAndroid
 import dev.brainrotprevention.platform.ui.BlockActions
 import dev.brainrotprevention.platform.ui.BlockModel
+import dev.brainrotprevention.platform.ui.ReportState
 import java.time.Instant
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Enforcement (§10.2 apps, §7.6 pages, §9.3 Settings guard) with the §6.4 debounce and loop protection.
@@ -67,12 +70,20 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
     private var overlayGuard = false
     private var guardShownRt = 0L
 
+    /** What was captured at the first block of the shown overlay (re-shows happen after HOME and know less). */
+    private var capture: JsonObject? = null
+    private var captureKey: String? = null
+    private var reportState = ReportState.HIDDEN
+
+    private val captures = BlockCapture(service, g)
+
     val overlay = BlockOverlay(service, service, g.debug, this)
 
     private val blankUri: Uri get() = Uri.parse("${g.packages.redirectUriPrefix}blank/blank.html")
 
     suspend fun apply(r: EvaluationResult, foreground: List<ForegroundApp>, snapshot: ConfigSnapshot) {
         val now = SystemTimeAndroid.elapsedRealtime()
+        captures.seen(foreground)
         // Packages with a full (non-PiP / non-floating) window in front.
         val primary = foreground.filter { !it.secondary }.map { it.packageName }.toSet()
         val blockedPkgs = HashSet<String>()
@@ -88,7 +99,7 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
             val last = lastEnforcedRt[pkg]
             if (last != null && now - last < debounceFor(d)) continue
             note(pkg, now)
-            enforceApp(pkg, d, snapshot, r)
+            enforceApp(pkg, d, snapshot, r, foreground)
         }
         val blockedApps = r.apps.filterValues { it.isBlock }.keys
         for (p in r.pages) {
@@ -102,7 +113,7 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
             if (last != null && now - last < DEBOUNCE_MS) continue
             lastEnforcedRt[key] = now
             note(pkg, now)
-            enforceWeb(p, d, snapshot, r)
+            enforceWeb(p, d, snapshot, r, foreground)
         }
         pauseMediaCallbacksCleanup()
         main.postGuarded("housekeeping") { housekeeping(primary, blockedPkgs) }
@@ -136,8 +147,15 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
 
     // ---- apps (§10.2) ------------------------------------------------------------------------
 
-    private suspend fun enforceApp(pkg: String, d: Decision.Block, snapshot: ConfigSnapshot, r: EvaluationResult) {
+    private suspend fun enforceApp(
+        pkg: String,
+        d: Decision.Block,
+        snapshot: ConfigSnapshot,
+        r: EvaluationResult,
+        foreground: List<ForegroundApp>,
+    ) {
         Events.decision(pkg, null, d)
+        val captured = captures.take(pkg, d, snapshot, foreground, url = null)
         pauseMedia(pkg)
         val settingsGuard = d.reasons.any { it.source == ReasonSource.StrictSettings }
         val model = model(pkg, label(pkg), icon(pkg), d, snapshot, r, web = false)
@@ -149,6 +167,7 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
                 goHome()
             }
             Brp.event("enforced", "how" to "HOME", "target" to pkg)
+            offerReport(pkg, captured)
             showOverlay(pkg, model, web = false, redirect = false, reason = "app", guard = d.reasons.any { it.source.isGuard })
             main.postDelayed({ guarded("pip") { handlePip(pkg) } }, 300)
             main.postDelayed({ guarded("stuck") { checkStuck(pkg) } }, 1_000)
@@ -212,9 +231,16 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
 
     // ---- web (§7.6) --------------------------------------------------------------------------
 
-    private suspend fun enforceWeb(p: PageDecision, d: Decision.Block, snapshot: ConfigSnapshot, r: EvaluationResult) {
+    private suspend fun enforceWeb(
+        p: PageDecision,
+        d: Decision.Block,
+        snapshot: ConfigSnapshot,
+        r: EvaluationResult,
+        foreground: List<ForegroundApp>,
+    ) {
         val pkg = p.target.browserPackage
         Events.decision(pkg, p.target.url, d)
+        val captured = captures.take(pkg, d, snapshot, foreground, p.target.url)
         val host = p.url.hostUnicode.ifEmpty { p.target.url }
         val model = model(pkg, host, icon(pkg), d, snapshot, r, web = true)
         val wid = p.target.windowId
@@ -236,7 +262,10 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
             service.urlReader.forget(pkg, wid)
             Brp.event("enforced", "how" to how, "target" to pkg, "url" to p.target.url)
             val worked = how != "BACK"
-            main.postGuarded("web-overlay") { showOverlay(pkg, model, web = true, redirect = worked, reason = "web") }
+            main.postGuarded("web-overlay") {
+                offerReport("$pkg ${p.target.url}", captured)
+                showOverlay(pkg, model, web = true, redirect = worked, reason = "web")
+            }
         }
     }
 
@@ -303,6 +332,33 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
 
     // ---- overlay -----------------------------------------------------------------------------
 
+    /** Main thread, before [showOverlay]. [key] is what is blocked: an app, or a page in a browser. */
+    private fun offerReport(key: String, captured: JsonObject?) {
+        if (overlay.isShown && captureKey == key && capture != null) return
+        capture = captured
+        captureKey = key
+        reportState = if (captured != null) ReportState.OFFERED else ReportState.HIDDEN
+    }
+
+    override fun report() {
+        val c = capture ?: return
+        if (reportState == ReportState.SAVED) return
+        // At once, so a double tap saves one report.
+        setReportState(ReportState.SAVED)
+        g.scope.launch(Dispatchers.IO) {
+            if (g.reports.save(c, SystemTimeAndroid.currentTimeMillis())) {
+                Brp.event("block_report", "saved" to true)
+            } else {
+                main.postGuarded("report-failed") { if (capture === c) setReportState(ReportState.FAILED) }
+            }
+        }
+    }
+
+    private fun setReportState(s: ReportState) {
+        reportState = s
+        overlay.current?.let { overlay.update(it.copy(report = s)) }
+    }
+
     private fun showOverlay(pkg: String, m: BlockModel, web: Boolean, redirect: Boolean, reason: String, guard: Boolean = false) {
         // The Close lock-out runs from the first guard show for this target, not from every 700 ms re-show: a guarded
         // window that HOME can't remove would otherwise refresh it forever (review round 2, diff minor 7).
@@ -312,7 +368,7 @@ class Enforcer(private val service: BlockerAccessibilityService, private val g: 
         redirectWorked = redirect
         overlayGuard = guard
         if (guard && !sameGuard) guardShownRt = SystemTimeAndroid.elapsedRealtime()
-        overlay.show(m.copy(token = ++token, target = pkg), reason)
+        overlay.show(m.copy(token = ++token, target = pkg, report = reportState), reason)
         Brp.event("enforced", "how" to "OVERLAY", "target" to pkg)
     }
 

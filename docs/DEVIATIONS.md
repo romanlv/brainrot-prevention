@@ -91,6 +91,52 @@
 
 - **Settings guard list (§9.3)** also has `com.samsung.accessibility` (One UI accessibility settings, where installed
   services are turned off) and `com.huawei.systemmanager`. Not verified on those devices (emulator only).
+- **Settings guard blocks only pages that can turn the blocker off (1.0.7):** §9.3 blocks the whole Settings package
+  (as AppBlock does; its escape hatch is a list of settings launched from its own block screen). In daily use on a
+  Pixel 9a that locked the user out of Wi-Fi (a smart-bed app's network setup, then the network's own page), Display
+  (opened by the assistant), the Settings homepage and every other app's App info. 1.0.6 tried an allowlist of
+  device-setup components; every page reached from them is `SubSettings`, so it kept failing. Now, with BLOCK_SETTINGS
+  and Strict Mode ACTIVE, a page of a §9.3 package is blocked only when (`SettingsPages`):
+  - this app's name ("Brainrot Prevention"; the app, service and admin labels start with it and aren't translated) is
+    in the window title or in a heading, i.e. a node with no clickable ancestor: its App info, accessibility page,
+    device admin, usage/notification/overlay access and battery pages;
+  - the window title or a heading is Developer options or Wireless debugging (adb turns the service off), Date & time
+    or Time zone (they shift schedules and limits), Users (another user or Guest has no blocker) or Accessibility
+    shortcuts (a shortcut toggles the service), in English or in the device language (`SettingsPages.TITLE_RESOURCES`
+    read from the Settings app; same names in AOSP Settings and SettingsGoogle);
+  - or the resumed component is one of those deep links, or the shortcut editor
+    (`PackageDefaults.SETTINGS_GUARD_PROTECTED_COMPONENTS`), blocked before the content can be read.
+  Lists that show the app only as a tappable row stay open (Apps with its recently opened apps, All apps, the
+  Accessibility list, Settings search, notification lists with a switch per app, battery lists); the row leads to a
+  protected page. A first draft also blocked any row naming the app that had its own switch; that blocked App
+  notifications whenever the app's row was on screen, and every such toggle that matters is on a protected page. On the
+  API 37 emulator the row title is inside a clickable list item and the App info name is a plain heading. Text inside
+  a card or banner (a CardView or a `banner_*` view) also counts as a row: Play Protect's warning in Security &
+  privacy names the app in a card's plain text, and blocking that page hid the warning (phone report).
+  `SettingsPageReader` reads the windows at every evaluation (the 300 ms poll runs while Strict Mode is ACTIVE), depth
+  first, up to 600 nodes, only while the guard can apply. A window whose root can't be read counts as not protected
+  until the next read, so a deep link can show its page for up to ~300 ms before the block. Block reports carry
+  `settingsPage` (which rule matched). S18 covers our App info, our accessibility page (tapping its row in the list),
+  Developer options (blocked), and the homepage, All apps, the Accessibility list and Wi-Fi (allowed); S11 our App info.
+  Not covered: two-pane Settings on large screens (the right pane's heading should match; unverified); Settings
+  variants that don't show the app name or the titles above (Samsung, MIUI: emulator only); a list whose rows aren't
+  clickable would read the app's row as a heading and block the list (not seen on API 37). Already-enabled USB or
+  wireless debugging with a trusted computer can always turn the service off; Strict Mode can't prevent that.
+  `DeepLinkHosts` (1.0.6) still reports Pixel's `homepage.DeepLinkHomepageActivity` hand-over under the component
+  that was asked for, so the deep-link components above match on the phone too.
+- **Uninstall guard blocks only this app's uninstall (1.0.7):** §9.3 blocks the whole package installer, which also
+  stopped installing and uninstalling other apps. Like AppBlock, the installer is now blocked only while its window
+  shows this app's name (as a heading or title, the same rules as above). S11 covers both. Device admin still refuses
+  the uninstall itself.
+- **Tabbed browser with a scrolled-away URL bar (1.0.7):** `url_bar_missing` (1.0.4) blocked Brave as unsupported while
+  the user read an article: Chromium hides the toolbar while a page scrolls, and a relaunch restores the page with it
+  hidden. `ChromeTabbedActivity` (Chrome, Brave and other Chromium forks) always has a URL bar, so `url_bar_missing`
+  is ignored when that activity is the resumed component; web apps and TWAs run in other activities and still count.
+  A blocked site restored with the toolbar hidden is judged once the bar shows again.
+- **Block reports (1.0.5):** not in the spec. The block screen offers "Blocked by mistake? Report", which saves a JSON
+  snapshot (target component, reasons, schedules, the last 12 foreground sets, the window list, and for the blocked
+  app's window the view classes and ids only; URLs without query or fragment) to `files/block_reports/`, newest 50
+  kept. Exported from Settings or read with `dumpsys` on the accessibility service. Reporting never unblocks.
 - **Settings/installer guard:** re-enforces after 700 ms (RECENTS, 400 ms, HOME, one poll) instead of the 1.5 s debounce,
   and the block screen's Close does nothing for the first 1.5 s of a guard block, so Settings can't be reopened from
   Recents inside the debounce window.
@@ -159,7 +205,8 @@
   `Settings.Secure` keys (on a Pixel 9a, Android 17: at least `accessibility_qs_targets`). Strict Mode's "not bound to a
   shortcut" pre-check treats an unreadable key as "not bound", so binding the service to that shortcut type is not
   detected. Failing closed would make Strict Mode impossible to start on those phones. Mitigation: with "Block Settings"
-  on, the accessibility settings pages that assign shortcuts are unreachable while Strict Mode is active.
+  on, the pages that assign a shortcut to the service (its own page, and the shortcut lists that show its name) are
+  unreachable while Strict Mode is active.
 - **Shortcut assigned while Strict Mode is ON without BLOCK_SETTINGS (adversarial 2, second part):** accepted by §17;
   no health notice is posted for it.
 - **External displays / desktop windows** (review round 1, platform minor 1): the foreground set uses `getWindows()` (default

@@ -19,6 +19,7 @@ import dev.brainrotprevention.engine.StrictPolicy
 import dev.brainrotprevention.model.ConfigSnapshot
 import dev.brainrotprevention.model.ForegroundApp
 import dev.brainrotprevention.model.StrictDisplayState
+import dev.brainrotprevention.model.StrictOptions
 import dev.brainrotprevention.model.WebTarget
 import dev.brainrotprevention.platform.log.Brp
 import dev.brainrotprevention.platform.time.SystemTimeAndroid
@@ -193,6 +194,14 @@ class EngineHost internal constructor(private val app: Context, private val g: P
                 screenInteractive = interactive,
                 keyguardLocked = km?.isKeyguardLocked ?: false,
                 urlBarMissing = svc?.urlBarMissing() ?: emptySet(),
+                // Read only while a guard can apply (the last evaluation's state; none yet counts as ACTIVE).
+                protectedPages = if (snapshot.strict.has(StrictOptions.BLOCK_SETTINGS) &&
+                    (lastResult?.summary?.strict ?: StrictDisplayState.ACTIVE) == StrictDisplayState.ACTIVE
+                ) {
+                    svc?.protectedPages(foreground, snapshot.strictGuards.settings + snapshot.strictGuards.installer) ?: emptySet()
+                } else {
+                    emptySet()
+                },
                 adminActivationPending = g.strict.adminActivationPending(),
                 countFullDelta = g.debug,
             ),

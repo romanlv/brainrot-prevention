@@ -13,8 +13,8 @@ android {
         applicationId = "dev.brainrotprevention"
         minSdk = 28
         targetSdk = 37
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 8
+        versionName = "1.0.7"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
     // Local release key (keystore/ is gitignored). Without it, release builds stay unsigned.

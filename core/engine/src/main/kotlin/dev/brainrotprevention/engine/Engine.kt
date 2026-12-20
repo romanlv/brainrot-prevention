@@ -34,6 +34,8 @@ data class EvaluationInput(
     val urlBarMissing: Set<String> = emptySet(),
     /** Strict activation flow pending: DeviceAdminAdd is exempt (§9.2). */
     val adminActivationPending: Boolean = false,
+    /** Settings-guard packages showing a page that can turn the blocker off (platform-read, [DecisionContext]). */
+    val protectedPages: Set<String> = emptySet(),
     /** Debug: count `clock-advance` deltas in full (§5.4). */
     val countFullDelta: Boolean = false,
 )
@@ -194,6 +196,7 @@ class Engine {
             keyguardLocked = input.keyguardLocked,
             urlBarMissing = input.urlBarMissing,
             adminActivationPending = input.adminActivationPending,
+            protectedPages = input.protectedPages,
         )
         val apps = LinkedHashMap<String, Decision>()
         for (app in foreground) {

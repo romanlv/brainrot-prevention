@@ -36,8 +36,17 @@ top=$(top_package)
 [ -n "$top" ] || fail_test "could not read the top package (dumpsys activity activities has no resumed activity)"
 case "$top" in *packageinstaller*) fail_test "the package installer is on top ($top)" ;; esac
 
+# Only this app's uninstall is guarded: the prompt for another app stays open.
+step uninstall-other-allowed
+ashell am start -a android.intent.action.DELETE -d "package:$T" >/dev/null 2>&1 || true
+sleep_s 1
+assert_no_event 'blocked("com.google.android.packageinstaller")' 3
+ashell input keyevent KEYCODE_BACK
+sleep_s 1
+
 step settings-guard
-ashell am start -a android.settings.SETTINGS >/dev/null 2>&1 || true
+ashell am force-stop com.android.settings
+ashell am start -a android.settings.APPLICATION_DETAILS_SETTINGS -d "package:$PKG" >/dev/null 2>&1 || true
 assert_event '.ev=="decision" and .result=="BLOCK" and has_reason("STRICT_SETTINGS")' 3
 
 step uninstall-refused

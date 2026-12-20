@@ -17,13 +17,20 @@ Kotlin + Jetpack Compose, Android 9+ (minSdk 28; Android 10+ recommended), teste
 - **Notifications.** Optionally hides notifications from blocked apps and pauses their media.
 - **Strict Mode.** Makes blocking hard to undo until a condition is met: a timer, the schedules ending, plugging in a
   charger, a PIN someone else holds, or a cooldown you have to wait out.
-  - Optionally blocks the Settings app and uninstalling while it's on.
+  - Optionally blocks the Settings pages that could turn the blocker off, and uninstalling it, while it's on. The
+    rest of Settings stays usable. Blocked pages: pages about Brainrot Prevention (its App info, its accessibility
+    page, its device admin, usage or notification access page), Developer options, Wireless debugging, Date & time,
+    Time zone, Users and Accessibility shortcuts.
   - One emergency exit per 30 days, behind a typed pledge and a 60-second countdown.
 - **Experimental: "X: keep Home on Following."** When X (Twitter) opens its Home on "For you", the app taps
   "Following" for you. You keep the people you follow, without the recommendation feed. Search, profiles and
   messages are left alone. It's built from the screen layout of X 12.44; if an X update changes that layout, the
   feature simply stops doing anything. Turn it on under Settings → Experimental.
 - **Backup.** Export and import the whole configuration as JSON.
+- **"Blocked by mistake? Report."** The block screen can save what the blocker saw (the app and screen class, why
+  it blocked, the recent foreground apps and window list; no screen text, no URL query). Reports stay on the phone:
+  export them from Settings → Mistaken blocks, or read them over USB with
+  `adb shell dumpsys activity service dev.brainrotprevention/dev.brainrotprevention.platform.BlockerAccessibilityService`.
 
 ### How it works
 
@@ -124,7 +131,7 @@ this repository; [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md) records where the im
 
 ## Status
 
-A personal project, used daily on a Pixel 9a. Version 1.0.4. Issues and pull requests are welcome.
+A personal project, used daily on a Pixel 9a. Version 1.0.7. Issues and pull requests are welcome.
 
 This is an independent app. It isn't affiliated with, or endorsed by, any other blocker app or by X Corp.
 

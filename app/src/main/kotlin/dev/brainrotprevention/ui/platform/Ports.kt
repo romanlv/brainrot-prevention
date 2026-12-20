@@ -9,6 +9,8 @@ import dev.brainrotprevention.engine.EmergencyResult
 import dev.brainrotprevention.engine.StrictActivation
 import dev.brainrotprevention.engine.UnlockRefusal
 import dev.brainrotprevention.model.SensorState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /*
  * Narrow UI-side views of the platform entry points (platform/API.md). The UI only talks to these; the app wires
@@ -148,4 +150,28 @@ interface StrictPort {
     val pledge: String
 }
 
-class UiPlatform(val engine: EnginePort, val health: HealthPort, val apps: AppsPort, val strict: StrictPort)
+/** `BlockReports`: the saved "blocked by mistake" reports. */
+interface ReportsPort {
+    val count: StateFlow<Int>
+
+    suspend fun exportText(): String
+
+    suspend fun clear()
+}
+
+/** No reports (UI tests). */
+object NoReports : ReportsPort {
+    override val count: StateFlow<Int> = MutableStateFlow(0)
+
+    override suspend fun exportText(): String = "[]"
+
+    override suspend fun clear() {}
+}
+
+class UiPlatform(
+    val engine: EnginePort,
+    val health: HealthPort,
+    val apps: AppsPort,
+    val strict: StrictPort,
+    val reports: ReportsPort = NoReports,
+)

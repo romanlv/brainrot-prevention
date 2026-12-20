@@ -56,6 +56,22 @@ class SettingsViewModel(private val deps: UiDeps) : ViewModel() {
         safeScope.launch { g.settings.setXKeepFollowing(on) }
     }
 
+    val reportCount: StateFlow<Int> = deps.platform.reports.count
+
+    suspend fun reportsText(): String = deps.platform.reports.exportText()
+
+    fun reportsExported(ok: Boolean) {
+        _notice.value = if (ok) {
+            Notice.Message("Reports saved", "The file lists the apps that were open, so share it only with someone you trust.")
+        } else {
+            Notice.Message("Couldn't save the reports", "The file couldn't be written. Try another place.")
+        }
+    }
+
+    fun clearReports() {
+        safeScope.launch { deps.platform.reports.clear() }
+    }
+
     private val _health = MutableStateFlow(UiHealth())
     val health: StateFlow<UiHealth> = _health.asStateFlow()
 

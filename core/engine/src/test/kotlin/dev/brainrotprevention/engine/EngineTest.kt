@@ -9,7 +9,9 @@ import dev.brainrotprevention.model.Mode
 import dev.brainrotprevention.model.QuickBlock
 import dev.brainrotprevention.model.Schedule
 import dev.brainrotprevention.model.SensorState
+import dev.brainrotprevention.model.SettingsPages
 import dev.brainrotprevention.model.StrictDisplayState
+import dev.brainrotprevention.model.StrictGuards
 import dev.brainrotprevention.model.StrictMethod
 import dev.brainrotprevention.model.StrictModeRow
 import dev.brainrotprevention.model.StrictOptions
@@ -42,6 +44,8 @@ class EngineTest {
         components: Map<String, String> = emptyMap(),
         interactive: Boolean = true,
         adminPending: Boolean = false,
+        // Guard tests assume the Settings window shows a protected page unless they say otherwise.
+        protectedPages: Set<String> = StrictGuards().let { it.settings + it.installer }.toSet(),
     ) = engine.evaluate(
         EvaluationInput(
             snapshot = snap,
@@ -54,6 +58,7 @@ class EngineTest {
             keyguardLocked = keyguard,
             urlBarMissing = urlBarMissing,
             adminActivationPending = adminPending,
+            protectedPages = protectedPages,
         ),
     )
 
@@ -95,6 +100,79 @@ class EngineTest {
         val until = (r.apps["com.android.settings"] as Decision.Block).until
         assertEquals(Until.UnlockCondition(StrictMethod.TIMER, at("2026-11-23T12:00")), until)
         assertEquals(StrictDisplayState.ACTIVE, r.summary.strict)
+    }
+
+    @Test
+    fun settingsGuardBlocksOnlyPagesThatCanTurnTheBlockerOff() {
+        val snap = ConfigSnapshot(strict = strictTimer)
+        fun at(c: String?, shows: Boolean = false) = eval(
+            snap,
+            "com.android.settings",
+            components = c?.let { mapOf("com.android.settings" to it) }.orEmpty(),
+            protectedPages = if (shows) setOf("com.android.settings") else emptySet(),
+        ).apps["com.android.settings"]
+        // The reported cases: Wi-Fi from a smart-bed app, a network's page, Display from the assistant, the homepage.
+        assertEquals(Decision.Allow, at("com.android.settings/.Settings\$WifiSettingsActivity"))
+        assertEquals(Decision.Allow, at("com.android.settings/.SubSettings"))
+        assertEquals(Decision.Allow, at("com.android.settings/.Settings\$DisplaySettingsActivity"))
+        assertEquals(Decision.Allow, at("com.android.settings/.homepage.SettingsHomepageActivity"))
+        assertEquals(Decision.Allow, at(null))
+        // A page that shows this app (App info, its accessibility switch) is blocked whatever its component.
+        assertTrue(at("com.android.settings/.SubSettings", shows = true)!!.isBlock)
+        assertTrue(at("com.android.settings/.applications.InstalledAppDetailsTop", shows = true)!!.isBlock)
+        // Deep links to Developer options, Date & time, Users and the shortcut editor are blocked before they're read.
+        assertTrue(at("com.android.settings/.Settings\$DevelopmentSettingsDashboardActivity")!!.isBlock)
+        assertTrue(at("com.android.settings/com.android.settings.Settings\$DateTimeSettingsActivity")!!.isBlock)
+        assertTrue(at("com.android.settings/.Settings\$UserSettingsActivity")!!.isBlock)
+        assertTrue(at("com.android.settings/.accessibility.AccessibilityEditShortcutsActivity")!!.isBlock)
+    }
+
+    @Test
+    fun uninstallGuardBlocksOnlyThisAppsUninstall() {
+        val snap = ConfigSnapshot(strict = strictTimer)
+        val pi = "com.google.android.packageinstaller"
+        // Installing or uninstalling another app: the installer's window doesn't show this app.
+        assertEquals(Decision.Allow, eval(snap, pi, protectedPages = emptySet()).apps[pi])
+        assertEquals(listOf(ReasonSource.StrictUninstall), reasons(eval(snap, pi, protectedPages = setOf(pi)).apps[pi]))
+    }
+
+    @Test
+    fun settingsPageRules() {
+        fun h(t: String) = SettingsPages.Node(t, -1)
+        fun r(t: String?, row: Int) = SettingsPages.Node(t, row)
+        fun why(title: String?, vararg n: SettingsPages.Node) = SettingsPages.protectedReason(title, n.toList())
+        // Ordinary pages, including lists where the app is only a tappable row (layouts from the API 37 emulator).
+        assertEquals(null, why("Internet", h("Wi-Fi"), r("Sunbeam Bedding S2", 1)))
+        assertEquals(null, why(null, h("All apps"), r("Android Auto", 1), r("Brainrot Prevention", 2), r("74.77 MB", 2)))
+        assertEquals(null, why(null, h("Accessibility"), h("Downloaded apps"), r("Brainrot Prevention blocker", 3), r("On", 3)))
+        assertEquals(null, why(null, h("App usage data"), r("Brainrot Prevention", 1), r("Allowed", 1)))
+        // A list with a switch on every app's row (App notifications) stays open too.
+        assertEquals(null, why(null, h("App notifications"), r("Brainrot Prevention", 4), r(null, 4)))
+        // The System page lists rows with protected names; only the pages themselves are protected.
+        assertEquals(null, why("System", r("Date & time", 1), r("Developer options", 2), r("Users", 3)))
+        // The app's own pages: its name as a heading or title.
+        assertTrue(why(null, h("Brainrot Prevention"), r("Force stop", 1), h("App info")) != null)
+        assertTrue(why("Brainrot Prevention blocker") != null)
+        // Protected titles, as heading or window title, in any case, also translated (titles read from Settings).
+        assertTrue(why(null, h("Date & time"), r("Time zone", 1)) != null)
+        assertTrue(why("Developer options") != null)
+        assertTrue(why("Wireless debugging") != null)
+        assertTrue(why(null, h("Select time zone")) != null)
+        assertTrue(why(null, h("Accessibility shortcuts")) != null)
+        assertTrue(why("DATE AND TIME") != null)
+        assertTrue(SettingsPages.protectedReason(null, listOf(h("Entwickleroptionen")), setOf("entwickleroptionen")) != null)
+    }
+
+    @Test
+    fun scrolledToolbarInTabbedBrowserIsNotUnsupported() {
+        val s = schedule(1) { copy(webRules = listOf(domain("example.com"))) }
+        val snap = ConfigSnapshot(schedules = listOf(s))
+        val brave = "com.brave.browser"
+        val tabbed = mapOf(brave to "$brave/org.chromium.chrome.browser.ChromeTabbedActivity")
+        assertEquals(Decision.Allow, eval(snap, brave, urlBarMissing = setOf(brave), components = tabbed).apps[brave])
+        // A web app the browser draws without a bar (another activity) still counts.
+        val webapp = mapOf(brave to "$brave/org.chromium.chrome.browser.webapps.WebappActivity")
+        assertTrue(eval(snap, brave, urlBarMissing = setOf(brave), components = webapp).apps.getValue(brave).isBlock)
     }
 
     @Test

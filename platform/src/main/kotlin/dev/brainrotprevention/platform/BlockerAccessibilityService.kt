@@ -23,8 +23,11 @@ import dev.brainrotprevention.model.WebTarget
 import dev.brainrotprevention.platform.enforce.BrowserUrlReader
 import dev.brainrotprevention.platform.enforce.Enforcer
 import dev.brainrotprevention.platform.enforce.ForegroundSource
+import dev.brainrotprevention.platform.enforce.SettingsPageReader
 import dev.brainrotprevention.platform.enforce.XFollowingGuard
 import dev.brainrotprevention.platform.log.Brp
+import java.io.FileDescriptor
+import java.io.PrintWriter
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -43,6 +46,7 @@ class BlockerAccessibilityService : AccessibilityService(), LifecycleOwner, Save
     private lateinit var g: PlatformGraph
     internal lateinit var foreground: ForegroundSource
     internal lateinit var urlReader: BrowserUrlReader
+    internal lateinit var settingsPages: SettingsPageReader
     private lateinit var enforcer: Enforcer
     private lateinit var xGuard: XFollowingGuard
     private var xPrefJob: Job? = null
@@ -59,6 +63,7 @@ class BlockerAccessibilityService : AccessibilityService(), LifecycleOwner, Save
         g = platform
         foreground = ForegroundSource(this)
         urlReader = BrowserUrlReader(this) { browsers() }
+        settingsPages = SettingsPageReader(this) { foreground.windowsSafe() }
         enforcer = Enforcer(this, g)
         xGuard = XFollowingGuard(this)
     }
@@ -132,6 +137,14 @@ class BlockerAccessibilityService : AccessibilityService(), LifecycleOwner, Save
 
     override fun onInterrupt() {}
 
+    /**
+     * Prints the saved "blocked by mistake" reports, so they can be read over USB debugging from a release build
+     * (`adb shell dumpsys activity service <component>`; dumpsys needs the shell-only DUMP permission).
+     */
+    override fun dump(fd: FileDescriptor?, writer: PrintWriter?, args: Array<out String>?) {
+        writer?.println(runCatching { g.reports.exportText() }.getOrDefault("[]"))
+    }
+
     // ---- engine host hooks (engine dispatcher) -----------------------------------------------
 
     internal fun foregroundSet(): List<ForegroundApp> = foreground.current()
@@ -144,6 +157,9 @@ class BlockerAccessibilityService : AccessibilityService(), LifecycleOwner, Save
     }
 
     internal fun urlBarMissing(): Set<String> = urlReader.urlBarMissing()
+
+    /** Settings-guard packages in [fg] whose window shows a page that can turn the blocker off. */
+    internal fun protectedPages(fg: List<ForegroundApp>, guard: Collection<String>): Set<String> = settingsPages.read(fg, guard)
 
     internal suspend fun enforce(r: EvaluationResult, fg: List<ForegroundApp>) {
         val snapshot = g.data.snapshots.current()

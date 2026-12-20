@@ -54,6 +54,7 @@ class PlatformGraph private constructor(
     val health = PermissionHealth(app, this)
     val apps = InstalledApps(app, this)
     val strict = StrictActivator(app, this)
+    val reports = BlockReports(java.io.File(app.filesDir, "block_reports"))
 
     /** The connected accessibility service, or null. */
     @Volatile var service: BlockerAccessibilityService? = null
@@ -66,6 +67,7 @@ class PlatformGraph private constructor(
     private fun start() {
         data.strictGate.sensors = { sensors.state() }
         engineHost.start()
+        scope.launch(Dispatchers.IO) { reports.refresh() }
         scope.launch {
             while (true) {
                 delay(6 * 3_600_000L)

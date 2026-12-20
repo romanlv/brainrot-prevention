@@ -73,7 +73,7 @@ class Round2UiTest {
         val allow = Schedule(id = 1, name = "Only maps", mode = Mode.ALLOWLIST)
         val f = StrictForm(method = StrictMethod.TIMER, options = StrictOptions.LOCK_EDITING or StrictOptions.BLOCK_SETTINGS)
         val applies = StrictSummary.of(f, listOf(allow), 0, ZoneId.of("UTC")).applies
-        assertTrue(applies, applies.contains("Allow only selected") && applies.contains("Settings is blocked"))
+        assertTrue(applies, applies.contains("Allow only selected") && applies.contains("Settings pages are blocked"))
         assertEquals("Covers every schedule and Quick Block.", StrictSummary.of(f, emptyList(), 0, ZoneId.of("UTC")).applies)
     }
 }

@@ -71,6 +71,7 @@ fun SettingsScreen(deps: UiDeps, contentPadding: PaddingValues) {
     val notice by vm.notice.collectAsStateWithLifecycle()
     val pendingImport by vm.pendingImport.collectAsStateWithLifecycle()
     val xKeepFollowing by vm.xKeepFollowing.collectAsStateWithLifecycle()
+    val reportCount by vm.reportCount.collectAsStateWithLifecycle()
     var howStrong by rememberSaveable { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -78,6 +79,9 @@ fun SettingsScreen(deps: UiDeps, contentPadding: PaddingValues) {
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) scope.launchGuarded { vm.exported(writeText(context, uri, vm.exportText())) }
+    }
+    val reportsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) scope.launchGuarded { vm.reportsExported(writeText(context, uri, vm.reportsText())) }
     }
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) scope.launchGuarded { vm.picked(readText(context, uri)) }
@@ -274,6 +278,32 @@ fun SettingsScreen(deps: UiDeps, contentPadding: PaddingValues) {
                         .heightIn(min = 48.dp)
                         .testTag("backup_import")
                 ) { Text("Import") }
+            }
+        }
+        Section(
+            "Mistaken blocks",
+            subtitle = "When something is blocked by mistake, tap \"Blocked by mistake? Report\" on the block screen. Details of that " +
+                "block, such as which apps were open, are saved on this phone and not sent anywhere.",
+        ) {
+            Text(
+                if (reportCount == 1) "1 report saved" else "$reportCount reports saved",
+                modifier = Modifier.testTag("reports_count"),
+            )
+            if (reportCount > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(
+                        onClick = { reportsLauncher.launch("brainrot-prevention-reports.json") },
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("reports_export")
+                    ) { Text("Export") }
+                    OutlinedButton(
+                        onClick = vm::clearReports,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("reports_clear")
+                    ) { Text("Delete") }
+                }
             }
         }
         Section("About") {

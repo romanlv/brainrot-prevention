@@ -106,6 +106,13 @@ object PlatformPorts {
 
             override suspend fun finishEmergency(startedElapsed: Long): EmergencyResult = s.finishEmergency(startedElapsed)
         },
+        reports = object : ReportsPort {
+            override val count = p.reports.count
+
+            override suspend fun exportText(): String = withContext(Dispatchers.IO) { p.reports.exportText() }
+
+            override suspend fun clear() = withContext(Dispatchers.IO) { p.reports.clear() }
+        },
     )
 
     private fun fix(o: FixOutcome): FixResult = when (o) {

@@ -88,14 +88,14 @@ data class StrictSummary(val method: String, val ends: String, val locks: List<S
             }
             val locks = listOfNotNull(
                 "Editing: no pausing, deleting or loosening schedules".takeIf { StrictOptions.has(f.options, StrictOptions.LOCK_EDITING) },
-                "The Settings app".takeIf { StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS) },
+                "Settings pages that could turn the blocker off".takeIf { StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS) },
                 "Uninstalling this app (device admin)".takeIf { StrictOptions.has(f.options, StrictOptions.BLOCK_UNINSTALL) },
             )
             val blocklist = schedules.filter { it.mode == Mode.BLOCKLIST }
             val applies = when {
                 f.method != StrictMethod.SCHEDULES && schedules.any { it.mode == Mode.ALLOWLIST } ->
                     "Covers every schedule and Quick Block, including “Allow only selected” schedules" +
-                        (if (StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS)) " (Settings is blocked while they run)." else ".")
+                        (if (StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS)) " (and its Settings pages are blocked)." else ".")
                 f.method != StrictMethod.SCHEDULES -> "Covers every schedule and Quick Block."
                 f.followAll ->
                     "Follows all schedules and Quick Block, including ones you add later" +

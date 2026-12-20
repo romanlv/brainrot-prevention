@@ -54,6 +54,8 @@ class PreparedSnapshot(val snapshot: ConfigSnapshot) {
     val essentials: Set<String> = PackageDefaults.ALLOWLIST_ESSENTIALS + snapshot.allowlistEssentials
     val essentialComponents: Set<String> = PackageDefaults.ALLOWLIST_ESSENTIAL_COMPONENTS.mapTo(HashSet()) { canonicalComponent(it) }
     val settingsGuard: Set<String> = snapshot.strictGuards.settings.toHashSet()
+    val settingsGuardProtected: Set<String> =
+        PackageDefaults.SETTINGS_GUARD_PROTECTED_COMPONENTS.mapTo(HashSet()) { canonicalComponent(it) }
     val installerGuard: Set<String> = snapshot.strictGuards.installer.toHashSet()
     val webApps: Map<String, NormalizedUrl> = snapshot.webApps.mapValues { UrlNormalizer.normalizeDetected(it.value) }
     val redirectPrefix: String = snapshot.redirectUriPrefix.lowercase()
@@ -78,6 +80,11 @@ class DecisionContext(
     val keyguardLocked: Boolean = false,
     val urlBarMissing: Set<String> = emptySet(),
     val adminActivationPending: Boolean = false,
+    /**
+     * Settings- and installer-guard packages whose window shows a page that can turn the blocker off or uninstall it
+     * ([dev.brainrotprevention.model.SettingsPages]).
+     */
+    val protectedPages: Set<String> = emptySet(),
 ) {
     val strict: StrictModeRow get() = prepared.snapshot.strict
 }
@@ -92,6 +99,15 @@ object DecisionMaker {
         if (comp in p.exemptComponents) return true
         return adminActivationPending && comp == PreparedSnapshot.canonicalComponent(PackageDefaults.DEVICE_ADMIN_ADD_COMPONENT)
     }
+
+    /** The Settings guard blocks only pages that can turn the blocker off, not the whole Settings app. */
+    fun settingsPageProtected(ctx: DecisionContext, app: ForegroundApp): Boolean =
+        app.packageName in ctx.protectedPages ||
+            app.component?.let { PreparedSnapshot.canonicalComponent(it) in ctx.prepared.settingsGuardProtected } == true
+
+    /** A tabbed browser activity whose URL bar only scrolled away ([PackageDefaults.TABBED_BROWSER_CLASSES]). */
+    fun toolbarCanHide(component: String?): Boolean =
+        component != null && PreparedSnapshot.canonicalComponent(component).substringAfter('/') in PackageDefaults.TABBED_BROWSER_CLASSES
 
     fun strictUntil(row: StrictModeRow): Until = Until.UnlockCondition(
         row.method,
@@ -140,10 +156,11 @@ object DecisionMaker {
         if (isExempt(p, app, ctx.adminActivationPending)) return Decision.Allow
         val strict = ctx.strict
         if (ctx.strictDisplay == StrictDisplayState.ACTIVE) {
-            if (strict.has(StrictOptions.BLOCK_SETTINGS) && pkg in p.settingsGuard) {
+            if (strict.has(StrictOptions.BLOCK_SETTINGS) && pkg in p.settingsGuard && settingsPageProtected(ctx, app)) {
                 return Decision.of(listOf(Reason(ReasonSource.StrictSettings, null, strictUntil(strict))))
             }
-            if (strict.has(StrictOptions.BLOCK_UNINSTALL) && pkg in p.installerGuard) {
+            // Only this app's uninstall prompt: installing or uninstalling other apps stays possible (1.0.7).
+            if (strict.has(StrictOptions.BLOCK_UNINSTALL) && pkg in p.installerGuard && pkg in ctx.protectedPages) {
                 return Decision.of(listOf(Reason(ReasonSource.StrictUninstall, null, strictUntil(strict))))
             }
         }
@@ -157,7 +174,7 @@ object DecisionMaker {
                 continue
             }
             val unsupported = pkg in p.snapshot.unsupportedBrowsers ||
-                pkg in ctx.urlBarMissing ||
+                (pkg in ctx.urlBarMissing && !toolbarCanHide(app.component)) ||
                 (s.mode == Mode.ALLOWLIST && pkg in p.webApps)
             if (s.blocksWeb && s.blockUnsupportedBrowsers && unsupported && pkg !in excluded) {
                 reasons += Reason(ReasonSource.UnsupportedBrowser(if (s.isQuickBlock) null else s.id), limit, until)

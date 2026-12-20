@@ -62,6 +62,27 @@ object PackageDefaults {
         "com.android.settings/.password.ConfirmDeviceCredentialActivity\$InternalActivity",
     )
 
+    /**
+     * Settings pages the Strict Mode Settings guard blocks by component, before their content can be read: deep links
+     * to Developer options (USB debugging can turn the service off over adb), Date & time (moving the clock skips
+     * schedules and limits), Users (another user or Guest has no blocker) and the accessibility shortcut editor (a
+     * shortcut toggles the service off). Every other Settings page is judged by what it shows ([SettingsPages]). Names
+     * from `dumpsys package com.android.settings` on API 37.
+     */
+    val SETTINGS_GUARD_PROTECTED_COMPONENTS: Set<String> = setOf(
+        "com.android.settings/.Settings\$DevelopmentSettingsDashboardActivity",
+        "com.android.settings/.Settings\$DevelopmentSettingsActivity",
+        "com.android.settings/.Settings\$DateTimeSettingsActivity",
+        "com.android.settings/.Settings\$UserSettingsActivity",
+        "com.android.settings/.accessibility.AccessibilityEditShortcutsActivity",
+    )
+
+    /**
+     * Browser activities that always have a URL bar, which hides while a page scrolls. A window of one of these
+     * without a bar is a scrolled page, not a web app the browser draws, so `url_bar_missing` doesn't apply.
+     */
+    val TABBED_BROWSER_CLASSES: Set<String> = setOf("org.chromium.chrome.browser.ChromeTabbedActivity")
+
     /** `android.app.action.ADD_DEVICE_ADMIN` resolves here on API 28–37. */
     const val DEVICE_ADMIN_ADD_COMPONENT = "com.android.settings/.applications.specialaccess.deviceadmin.DeviceAdminAdd"
 

@@ -72,7 +72,11 @@ data class BlockModel(
     val token: Long = 0,
     /** The blocked package; the 10 s Pause timer restarts only when the target changes, not on every re-show. */
     val target: String = "",
+    val report: ReportState = ReportState.HIDDEN,
 )
+
+/** The "Blocked by mistake? Report" button. */
+enum class ReportState { HIDDEN, OFFERED, SAVED, FAILED }
 
 interface BlockActions {
     fun close()
@@ -80,6 +84,9 @@ interface BlockActions {
     fun pause15()
 
     fun allowBrowser()
+
+    /** Saves what was captured about this block. Never unblocks anything. */
+    fun report()
 }
 
 private const val PAUSE_DELAY_MS = 10_000L
@@ -179,6 +186,21 @@ fun BlockScreen(model: BlockModel, actions: BlockActions, modifier: Modifier = M
                 if (model.showAllowBrowser) {
                     TextButton(onClick = actions::allowBrowser, modifier = Modifier.height(48.dp).testTag("block_allow_browser")) {
                         Text("Not a browser? Allow")
+                    }
+                }
+                if (model.report != ReportState.HIDDEN) {
+                    TextButton(
+                        onClick = actions::report,
+                        enabled = model.report != ReportState.SAVED,
+                        modifier = Modifier.height(48.dp).testTag("block_report"),
+                    ) {
+                        Text(
+                            when (model.report) {
+                                ReportState.SAVED -> "Report saved"
+                                ReportState.FAILED -> "Couldn't save. Try again"
+                                else -> "Blocked by mistake? Report"
+                            },
+                        )
                     }
                 }
             }

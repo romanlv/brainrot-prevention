@@ -137,7 +137,8 @@ private fun StrictInactive(vm: StrictViewModel, st: StrictUi) {
             StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS),
             { on -> vm.editForm { it.toggle(StrictOptions.BLOCK_SETTINGS, on) } },
             tag = "strict_opt_settings",
-            subtitle = "The Settings app can't be opened",
+            subtitle = "Settings pages that could turn off the blocker can't be opened: its App info and accessibility switch, " +
+                "Developer options, Date & time, Users",
         )
         SwitchRow(
             "Block uninstalling",
@@ -265,7 +266,7 @@ private fun StrictInactive(vm: StrictViewModel, st: StrictUi) {
         Section(
             "“Allow only selected” schedules are locked too",
             subtitle = "They can't be turned off, paused or deleted until Strict Mode ends" +
-                (if (StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS)) ", and Settings is blocked while they run." else "."),
+                (if (StrictOptions.has(f.options, StrictOptions.BLOCK_SETTINGS)) ", and its Settings pages are blocked." else "."),
         ) {
             st.notCovered.forEach { Text("${it.icon} ${it.name}", modifier = Modifier.testTag("strict_allowlist_locked_${it.name}")) }
         }
