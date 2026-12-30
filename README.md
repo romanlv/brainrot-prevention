@@ -1,7 +1,12 @@
 # Brainrot Prevention
 
-A local-only app and website blocker for Android. No ads, no account, no analytics, and no network permission at all:
-nothing leaves the phone.
+A free, open-source app and website blocker for Android. Block distracting apps and sites on a schedule, after a
+daily time limit, or for a focus session, and use Strict Mode so you can't just switch it off. No ads, no account,
+no subscription, no analytics, and no network permission at all: nothing leaves the phone.
+
+**A free alternative to AppBlock, BlockSite, Freedom, Opal, one sec, StayFree, Stay Focused and Lock Me Out.** Most of
+those keep features like strict mode, schedules or usage limits behind a paid plan. Here everything is included and
+free, and the source is open.
 
 Kotlin + Jetpack Compose, Android 9+ (minSdk 28; Android 10+ recommended), tested on Android 17 (API 37).
 
@@ -133,7 +138,8 @@ this repository; [`docs/DEVIATIONS.md`](docs/DEVIATIONS.md) records where the im
 
 A personal project, used daily on a Pixel 9a. Version 1.0.7. Issues and pull requests are welcome.
 
-This is an independent app. It isn't affiliated with, or endorsed by, any other blocker app or by X Corp.
+This is an independent app. It isn't affiliated with, or endorsed by, any of the apps named above or
+X Corp. Their names are trademarks of their owners and are used here only to say what this app is an alternative to.
 
 ## License
 
